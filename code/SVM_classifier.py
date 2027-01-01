@@ -2,87 +2,48 @@ import numpy as np
 
 
 class LinearSVM:
-    
+    def __init__(self, lr=0.001, c_reg=1.0, n_iters=1000):
+        self.lr = lr              # Bước nhảy mỗi lần cập nhật
+        self.c_reg = c_reg        # Hệ số phạt lỗi (độ chặt/lỏng của lề margin)
+        self.n_iters = n_iters    # Số vòng lặp huấn luyện
+        self.w = None             # Vector trọng số (học được)
+        self.b = 0.0              # Bias (học được)
+        self.classes = None       # Lưu 2 nhãn gốc để đổi ngược lại
 
-    def __init__(
-        self,
-        learning_rate: float = 0.001,
-        c_reg: float = 1.0,
-        n_iters: int = 1000,
-        batch_size: int | None = None,
-        random_state: int | None = 42,
-    ) -> None:
-        self.learning_rate = learning_rate
-        self.c_reg = c_reg
-        self.n_iters = n_iters
-        self.batch_size = batch_size
-        self.random_state = random_state
+# xử lí tham số nhãn đầu vào để phù hợp với SVM nhị phân
+    def _encode_labels(self, y):
+        # Đưa nhãn bất kỳ (vd: 0, 1) về -1 và +1
+        self.classes = np.unique(y)
+        return np.where(y == self.classes[0], -1.0, 1.0)
+# trả về tham số nhãn đã được mã hóa 
+    def _decode_labels(self, scores):
+        return np.where(scores <= 0, self.classes[0], self.classes[1])
+# nhận vào dữ liệu để huấn luyện là số lượng mẫu và nhãn của tập dữ liệu thông qua X.shape
+# đưa tham số W và b để tính trong quá trình huấn luyện và cập nhật trọng số dựa trên gradient của hàm mất mát
 
-        self.w: np.ndarray | None = None
-        self.b: float = 0.0
-        self.classes_: np.ndarray | None = None
-        self.loss_history_: list[float] = []
-
-    def _encode_labels(self, y: np.ndarray) -> np.ndarray:
-        classes = np.unique(y)
-        if classes.size != 2:
-            raise ValueError("LinearSVM bản cơ bản chỉ hỗ trợ phân lớp nhị phân (2 lớp).")
-        self.classes_ = classes
-        return np.where(y == classes[0], -1.0, 1.0)
-
-    def _decode_labels(self, signed_preds: np.ndarray) -> np.ndarray:
-        assert self.classes_ is not None
-        return np.where(signed_preds <= 0, self.classes_[0], self.classes_[1])
-
-    def _hinge_loss(self, X: np.ndarray, y_signed: np.ndarray) -> float:
-        assert self.w is not None
-        margins = y_signed * (X @ self.w + self.b)
-        hinge = np.maximum(0.0, 1.0 - margins)
-        reg_term = 0.5 * np.dot(self.w, self.w)
-        return float(reg_term + self.c_reg * np.mean(hinge))
-
-    def fit(self, X: np.ndarray, y: np.ndarray) -> "LinearSVM":
-        X = np.asarray(X, dtype=np.float64)
-        y_signed = self._encode_labels(np.asarray(y))
+    def fit(self, X, y):
+        X = np.asarray(X, dtype=float)
+        y_signed = self._encode_labels(y)
 
         n_samples, n_features = X.shape
-        rng = np.random.default_rng(self.random_state)
-
-        self.w = np.zeros(n_features, dtype=np.float64)
+        self.w = np.zeros(n_features)
         self.b = 0.0
-        self.loss_history_.clear()
-
+# output của vòng lặp là tham số w và b tối ưu để phân loại dữ liệu đầu vào X dựa trên nhãn y
         for _ in range(self.n_iters):
-            if self.batch_size is None or self.batch_size >= n_samples:
-                X_batch, y_batch = X, y_signed
-            else:
-                idx = rng.choice(n_samples, size=self.batch_size, replace=False)
-                X_batch, y_batch = X[idx], y_signed[idx]
-
-            margins = y_batch * (X_batch @ self.w + self.b)
-            violated = margins < 1.0  # Các điểm nằm trong lề hoặc sai phía
-
-            # Gradient của 0.5 * ||w||^2 là w; phần vi phạm đóng góp -c_reg * y_i * x_i
-            grad_w = self.w.copy()
-            if np.any(violated):
-                grad_w -= self.c_reg * (X_batch[violated].T @ y_batch[violated]) / len(y_batch)
-                grad_b = -self.c_reg * np.mean(y_batch[violated])
-            else:
-                grad_b = 0.0
-
-            self.w -= self.learning_rate * grad_w
-            self.b -= self.learning_rate * grad_b
-
-            self.loss_history_.append(self._hinge_loss(X, y_signed))
+            for x_i, y_i in zip(X, y_signed):
+                margin = y_i * (x_i @ self.w + self.b)
+                
+                # An toàn: chỉ co nhẹ w để mở lề
+                if margin >= 1.0:
+                    self.w -= self.lr * self.w
+                else:
+                    # Vi phạm lề: co w + kéo w, b về đúng phía
+                    self.w -= self.lr * (self.w - self.c_reg * y_i * x_i)
+                    self.b += self.lr * (self.c_reg * y_i)
 
         return self
 
-    def decision_function(self, X: np.ndarray) -> np.ndarray:
-        if self.w is None:
-            raise RuntimeError("Cần gọi fit() trước khi suy luận.")
-        X = np.asarray(X, dtype=np.float64)
-        return X @ self.w + self.b
-
-    def predict(self, X: np.ndarray) -> np.ndarray:
-        scores = self.decision_function(X)
+    def predict(self, X):
+        X = np.asarray(X, dtype=float)
+        scores = X @ self.w + self.b
         return self._decode_labels(scores)
