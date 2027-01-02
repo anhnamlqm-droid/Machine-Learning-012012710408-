@@ -1,5 +1,5 @@
 from pathlib import Path
-import re
+import re 
 import numpy as np
 import pandas as pd
 
@@ -47,15 +47,23 @@ class SpamPreprocessor:
         print(f"Columns    : {list(df.columns)}")
         print("Dtypes:\n", df.dtypes)
         print("Missing:\n", df.isna().sum())
-        print("Duplicates :", int(df.duplicated().sum()))
+        print("Duplicates (full row):", int(df.duplicated().sum()))
         if self.label_col in df.columns:
-            print("Labels:\n", df[self.label_col].value_counts())
+            print("Labels (before dedup):\n", df[self.label_col].value_counts())
 
         df = df.dropna(subset=[self.text_col, self.label_col]).copy()
         df[self.text_col] = df[self.text_col].astype(str)
         df[self.label_col] = df[self.label_col].astype(int)
-        return df.reset_index(drop=True)
 
+        # Lọc trùng lặp: chỉ giữ lại 1 bản đầu tiên
+        before_len = len(df)
+        df = df.drop_duplicates(subset=[self.text_col], keep="first").reset_index(drop=True)
+        print(f"Dropped duplicates: {before_len - len(df)} | Remaining rows: {len(df)}")
+
+        if self.label_col in df.columns:
+            print("Labels (after dedup):\n", df[self.label_col].value_counts())
+        return df
+    
     def clean_text(self, text: str) -> str:
         text = text.lower()
         text = re.sub(r"<[^>]+>", " ", text)        # 1. Xóa HTML tags
@@ -141,9 +149,13 @@ class SpamPreprocessor:
 
 
 
+
 if __name__ == "__main__":
-    repo_root = Path(__file__).resolve().parent.parent
-    out_npz = repo_root / "data" / "processed" / "spam_processed.npz"
+    code_dir = Path(__file__).resolve().parent
+    lab1_root = code_dir.parent
+
+    csv_path = lab1_root / "data" / "spam_dataset.csv"
+    out_npz = lab1_root / "data" / "processed" / "spam_processed.npz"
 
     prep = SpamPreprocessor(max_features=500)
     prep.run(csv_path, out_npz)

@@ -167,18 +167,4 @@ def gradient_checking(model, X, y, eps=1e-7):
                  / max(denominator, np.finfo(float).eps))
 
 
-def evaluate_metrics_scratch(y_true, y_pred):
-    y_true = _as_labels(y_true).ravel()
-    y_pred = _as_labels(y_pred, len(y_true)).ravel()
 
-    tp = int(np.sum((y_true == 1) & (y_pred == 1)))
-    tn = int(np.sum((y_true == 0) & (y_pred == 0)))
-    fp = int(np.sum((y_true == 0) & (y_pred == 1)))
-    fn = int(np.sum((y_true == 1) & (y_pred == 0)))
-
-    accuracy = (tp + tn) / len(y_true)
-    precision = tp / (tp + fp) if tp + fp else 0.0
-    recall = tp / (tp + fn) if tp + fn else 0.0
-    f1_score = 2 * tp / (2 * tp + fp + fn) if 2 * tp + fp + fn else 0.0
-
-    return accuracy, precision, recall, f1_score
